@@ -1,10 +1,11 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { TextBuffer } = require("lumine");
 
 describe("Autoclose bounded source analysis", () => {
   let buffer, plan;
   beforeEach(() => {
-    jasmine.useRealClock();
-    ({ plan } = require("../lib/syntax-analysis"));
+    ({ plan } = require("../../lib/syntax-analysis"));
     buffer = new TextBuffer();
   });
   afterEach(() => buffer.destroy());
@@ -15,16 +16,20 @@ describe("Autoclose bounded source analysis", () => {
     getSyntaxNodeAtBufferPosition: () => node,
   });
 
-  it("finds a nearby closing tag in a source larger than the string limit without flattening its suffix", async () => {
+  it("finds a nearby closing tag in a source larger than the string limit without flattening its suffix", async (t) => {
     let tail = TextBuffer.createTextSnapshot("x".repeat(65536));
     for (let i = 0; i < 14; i++) tail = tail.replace(tail.length, tail.length, tail);
     const source = tail.replace(0, 0, "<span>text</span>");
     buffer.setTextInRange(buffer.getRange(), source);
-    spyOn(buffer, "getTextInRange").and.throwError("Never materialize the full suffix");
-    spyOn(buffer, "lineForRow").and.throwError("Never materialize the full prefix line");
+    t.mock.method(buffer, "getTextInRange", () => {
+      throw new Error("Never materialize the full suffix");
+    });
+    t.mock.method(buffer, "lineForRow", () => {
+      throw new Error("Never materialize the full prefix line");
+    });
     const result = await plan(context(buffer), { positions: [{ row: 0, column: 6 }], options });
-    expect(result[0].tag).toBe("span");
-    expect(result[0].hasClosingTag).toBe(true);
+    assert.equal(result[0].tag, "span");
+    assert.equal(result[0].hasClosingTag, true);
   });
 
   it("declines automatic edits when an unscanned suffix may still contain a closing tag", async () => {
@@ -34,9 +39,9 @@ describe("Autoclose bounded source analysis", () => {
     source = source.replace(source.length, source.length, "</span>");
     buffer.setTextInRange(buffer.getRange(), source);
     const result = await plan(context(buffer), { positions: [{ row: 0, column: 6 }], options });
-    expect(result[0].tag).toBeNull();
-    expect(result[0].unknown).toBe(true);
-    expect(result[0].hasClosingTag).toBeUndefined();
+    assert.equal(result[0].tag, null);
+    assert.equal(result[0].unknown, true);
+    assert.equal(result[0].hasClosingTag, undefined);
   });
 
   it("reads parsed names through bounded source spans without touching node.text or child arrays", async () => {
@@ -65,7 +70,7 @@ describe("Autoclose bounded source analysis", () => {
       positions: [{ row: 0, column: 6 }],
       options,
     });
-    expect(result[0]).toEqual({
+    assert.deepEqual(result[0], {
       position: { row: 0, column: 6 },
       tag: "SPAN",
       hasClosingTag: true,
@@ -75,8 +80,8 @@ describe("Autoclose bounded source analysis", () => {
       positions: [{ row: 0, column: 6 }],
       options,
     });
-    expect(unknown[0].unknown).toBe(true);
-    expect(unknown[0].tag).toBeNull();
+    assert.equal(unknown[0].unknown, true);
+    assert.equal(unknown[0].tag, null);
   });
 
   it("does not enter unbounded automatic indentation through the parsed fast path", async () => {
@@ -92,7 +97,7 @@ describe("Autoclose bounded source analysis", () => {
       positions: [{ row: 0, column: 70005 }],
       options,
     });
-    expect(result[0].tag).toBeNull();
-    expect(result[0].unknown).toBe(true);
+    assert.equal(result[0].tag, null);
+    assert.equal(result[0].unknown, true);
   });
 });

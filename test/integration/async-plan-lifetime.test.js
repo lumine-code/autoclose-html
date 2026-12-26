@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Autoclose HTML asynchronous plan lifetime", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -6,15 +8,15 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
 
   let editor, main, release, pending, request;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     main = (await lumine.packages.activatePackage("autoclose-html")).mainModule;
     editor = await lumine.workspace.open();
     lumine.config.set("autoclose-html.grammars", [editor.getGrammar().scopeName]);
     editor.setText("<span");
     editor.setCursorBufferPosition([0, 5]);
     const flush = main.flush.bind(main);
-    spyOn(main, "flush").and.callFake((...args) => (pending = flush(...args)));
-    spyOn(editor, "analyzeSyntax").and.callFake((_module, _method, _params, options) => {
+    t.mock.method(main, "flush", (...args) => (pending = flush(...args)));
+    t.mock.method(editor, "analyzeSyntax", (_module, _method, _params, options) => {
       request = options;
       return new Promise((resolve) => {
         release = () => resolve([{ position: { row: 0, column: 6 }, tag: "span" }]);
@@ -33,7 +35,7 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
   async function start() {
     editor.insertText(">");
     await Promise.resolve();
-    expect(editor.analyzeSyntax).toHaveBeenCalled();
+    assert.ok(editor.analyzeSyntax.mock.callCount() > 0);
   }
 
   it("does not write into an editor made read-only while parsing", async () => {
@@ -41,7 +43,7 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
     editor.setReadOnly(true);
     release();
     await pending;
-    expect(editor.getText()).toBe("<span>");
+    assert.equal(editor.getText(), "<span>");
   });
 
   it("ignores an insertion whose text changed before the deferred plan started", async () => {
@@ -50,18 +52,18 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
     await Promise.resolve();
     release?.();
     await pending;
-    expect(editor.getText()).toBe("<span>x");
-    expect(editor.getCursorBufferPosition().toArray()).toEqual([0, 7]);
-    expect(editor.analyzeSyntax).not.toHaveBeenCalled();
+    assert.equal(editor.getText(), "<span>x");
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), [0, 7]);
+    assert.equal(editor.analyzeSyntax.mock.callCount(), 0);
   });
 
   it("cancels a syntax request when its package is deactivated", async () => {
     await start();
     await lumine.packages.deactivatePackage("autoclose-html");
-    expect(request?.signal?.aborted).toBe(true);
+    assert.equal(request?.signal?.aborted, true);
     release();
     await pending;
-    expect(editor.getText()).toBe("<span>");
+    assert.equal(editor.getText(), "<span>");
   });
 
   it("ignores an insertion whose cursor moved before the deferred plan started", async () => {
@@ -70,13 +72,14 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
     await Promise.resolve();
     release?.();
     await pending;
-    expect(editor.getText()).toBe("<span>");
-    expect(editor.getCursorBufferPosition().toArray()).toEqual([0, 0]);
-    expect(editor.analyzeSyntax).not.toHaveBeenCalled();
+    assert.equal(editor.getText(), "<span>");
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), [0, 0]);
+    assert.equal(editor.analyzeSyntax.mock.callCount(), 0);
   });
 
-  it("closes a pasted delimiter while retaining cursors that received different text", async () => {
-    editor.analyzeSyntax.and.callThrough();
+  it("closes a pasted delimiter while retaining cursors that received different text", async (t) => {
+    editor.analyzeSyntax.mock.restore();
+    const analyze = t.mock.method(editor, "analyzeSyntax");
     editor.setText("<span\n<span");
     editor.setCursorBufferPosition([0, 5]);
     editor.addCursorAtBufferPosition([1, 5]);
@@ -91,16 +94,19 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
     });
     release?.();
     await pending;
-    expect(editor.getText()).toBe("<spanx\n<span></span>");
-    expect(editor.getCursorBufferPositions().map((position) => position.toArray())).toEqual([
-      [0, 6],
-      [1, 6],
-    ]);
-    expect(editor.analyzeSyntax).toHaveBeenCalled();
+    assert.equal(editor.getText(), "<spanx\n<span></span>");
+    assert.deepEqual(
+      editor.getCursorBufferPositions().map((position) => position.toArray()),
+      [
+        [0, 6],
+        [1, 6],
+      ],
+    );
+    assert.ok(analyze.mock.callCount() > 0);
   });
 
   it("retains a later mixed-paste cursor shifted by a closing tag on the same row", async () => {
-    editor.analyzeSyntax.and.callThrough();
+    editor.analyzeSyntax.mock.restore();
     editor.setText("<span <span");
     editor.setCursorBufferPosition([0, 5]);
     editor.addCursorAtBufferPosition([0, 11]);
@@ -114,28 +120,31 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
       },
     });
     await pending;
-    expect(editor.getText()).toBe("<span></span> <spanx");
-    expect(editor.getCursorBufferPositions().map((position) => position.toArray())).toEqual([
-      [0, 6],
-      [0, 20],
-    ]);
+    assert.equal(editor.getText(), "<span></span> <spanx");
+    assert.deepEqual(
+      editor.getCursorBufferPositions().map((position) => position.toArray()),
+      [
+        [0, 6],
+        [0, 20],
+      ],
+    );
     editor.undo();
-    expect(editor.getText()).toBe("<span <span");
+    assert.equal(editor.getText(), "<span <span");
   });
 
   it("cancels a syntax request when its editor closes", async () => {
     await start();
     editor.destroy();
-    expect(request?.signal?.aborted).toBe(true);
+    assert.equal(request?.signal?.aborted, true);
   });
 
   it("cancels a syntax request after an intervening edit", async () => {
     await start();
     editor.insertText("x");
-    expect(request?.signal?.aborted).toBe(true);
+    assert.equal(request?.signal?.aborted, true);
     release();
     await pending;
-    expect(editor.getText()).toBe("<span>x");
+    assert.equal(editor.getText(), "<span>x");
   });
 
   it("discards a plan after tag closing rules change", async () => {
@@ -143,6 +152,6 @@ describe("Autoclose HTML asynchronous plan lifetime", () => {
     lumine.config.set("autoclose-html.neverClose", ["span"]);
     release();
     await pending;
-    expect(editor.getText()).toBe("<span>");
+    assert.equal(editor.getText(), "<span>");
   });
 });

@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Autoclose insertion observer owner", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -5,7 +7,7 @@ describe("Autoclose insertion observer owner", () => {
   });
 
   let main, editor, interrupt, early, observedFlush;
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     observedFlush = null;
     editor = await lumine.workspace.open();
     interrupt = () => {};
@@ -13,7 +15,7 @@ describe("Autoclose insertion observer owner", () => {
     main = (await lumine.packages.activatePackage("autoclose-html")).mainModule;
     lumine.config.set("autoclose-html.grammars", [editor.getGrammar().scopeName]);
     const flush = main.flush.bind(main);
-    spyOn(main, "flush").and.callFake((...args) => {
+    t.mock.method(main, "flush", (...args) => {
       observedFlush = flush(...args);
       void observedFlush.catch(() => {});
       // Keep the scheduling wrapper fulfilled while observing the actual helper result.
@@ -28,10 +30,10 @@ describe("Autoclose insertion observer owner", () => {
 
     editor.insertText(">");
     await Promise.resolve();
-    await expectAsync(observedFlush ?? Promise.resolve()).toBeResolved();
+    await assert.doesNotReject(observedFlush ?? Promise.resolve());
 
-    expect(main.pending.size).toBe(0);
-    expect(editor.getText()).toBe("<span>");
+    assert.equal(main.pending.size, 0);
+    assert.equal(editor.getText(), "<span>");
     main.activate();
   });
 
@@ -48,15 +50,15 @@ describe("Autoclose insertion observer owner", () => {
     await Promise.resolve();
     if (observedFlush) await observedFlush;
 
-    expect(editor.getText()).toBe("<span>");
-    expect(main.pending.size).toBe(0);
-    expect(main.flush).not.toHaveBeenCalled();
+    assert.equal(editor.getText(), "<span>");
+    assert.equal(main.pending.size, 0);
+    assert.equal(main.flush.mock.callCount(), 0);
 
     editor.setText("<b");
     editor.setCursorBufferPosition([0, 2]);
     editor.insertText(">");
     await Promise.resolve();
     await observedFlush;
-    expect(editor.getText()).toBe("<b></b>");
+    assert.equal(editor.getText(), "<b></b>");
   });
 });
